@@ -16,7 +16,12 @@ function sendError(res, status, code, message, logDetails = {}) {
   res.status(status).json({ requestId: res.locals.requestId, error: { code, message } });
 }
 
-export function createApp({ modelClient, logger }) {
+/** Results and errors from the batcher both say which batch they came from. */
+function logModelCall(log, { batchId, batchSize, latencyMs }) {
+  Object.assign(log, { batchId, batchSize, modelLatencyMs: latencyMs });
+}
+
+export function createApp({ batcher, logger }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -32,11 +37,11 @@ export function createApp({ modelClient, logger }) {
 
     const { requestId, log } = res.locals;
     try {
-      const { outputs, latencyMs } = await modelClient.predict([{ id: requestId, prompt }]);
-      log.modelLatencyMs = latencyMs;
-      res.json({ requestId, output: outputs[0].output });
+      const result = await batcher.predict(requestId, prompt);
+      logModelCall(log, result);
+      res.json({ requestId, output: result.output });
     } catch (error) {
-      log.modelLatencyMs ??= error.latencyMs;
+      logModelCall(log, error);
       throw error;
     }
   });

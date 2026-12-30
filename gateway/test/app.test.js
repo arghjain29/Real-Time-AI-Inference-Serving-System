@@ -5,11 +5,13 @@ import pino from 'pino';
 import { createApp } from '../src/app.js';
 import { ModelError } from '../src/model-client.js';
 
-const echo = async (inputs) => ({
-  outputs: inputs.map(({ id, prompt }) => ({ id, output: `echo: ${prompt}` })),
+const echo = async (id, prompt) => ({
+  output: `echo: ${prompt}`,
+  batchId: 'batch-1',
+  batchSize: 3,
   latencyMs: 12.34,
 });
-const modelClient = { predict: echo };
+const batcher = { predict: echo };
 
 let logs = [];
 const logger = pino({}, { write: (line) => logs.push(JSON.parse(line)) });
@@ -18,14 +20,14 @@ let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp({ modelClient, logger }).listen(0);
+  server = createApp({ batcher, logger }).listen(0);
   await once(server, 'listening');
   baseUrl = `http://localhost:${server.address().port}`;
 });
 
 beforeEach(() => {
   logs = [];
-  modelClient.predict = echo;
+  batcher.predict = echo;
 });
 
 after(() => server.close());
@@ -61,9 +63,16 @@ test('POST /infer returns the model output and logs the request', async () => {
   const log = await nextLog();
   assert.equal(log.requestId, body.requestId);
   assert.equal(log.status, 200);
+  assert.equal(log.batchId, 'batch-1');
+  assert.equal(log.batchSize, 3);
   assert.equal(log.modelLatencyMs, 12.3);
   assert.equal(typeof log.totalLatencyMs, 'number');
   assert.equal(log.error, undefined);
+});
+
+test('the response does not reveal that the request was batched', async () => {
+  const res = await infer({ prompt: 'hello' });
+  assert.deepEqual(Object.keys(await res.json()), ['requestId', 'output']);
 });
 
 test('prompts are not written to the logs', async () => {
@@ -93,8 +102,8 @@ for (const [name, body] of Object.entries(invalidBodies)) {
 }
 
 test('a model error is returned and logged with its latency', async () => {
-  modelClient.predict = async () => {
-    throw Object.assign(new ModelError('MODEL_TIMEOUT', 504, 'too slow'), { latencyMs: 200 });
+  batcher.predict = async () => {
+    throw Object.assign(new ModelError('MODEL_TIMEOUT', 504, 'too slow'), { latencyMs: 200, batchId: 'batch-2' });
   };
   const res = await infer({ prompt: 'hello' });
   const body = await res.json();
@@ -105,10 +114,11 @@ test('a model error is returned and logged with its latency', async () => {
   assert.equal(log.requestId, body.requestId);
   assert.equal(log.error.code, 'MODEL_TIMEOUT');
   assert.equal(log.modelLatencyMs, 200);
+  assert.equal(log.batchId, 'batch-2');
 });
 
 test('an unexpected error hides its details from the client but logs them', async () => {
-  modelClient.predict = async () => {
+  batcher.predict = async () => {
     throw new Error('internal detail');
   };
   const res = await infer({ prompt: 'hello' });
@@ -119,10 +129,10 @@ test('an unexpected error hides its details from the client but logs them', asyn
 
 test('a client that disconnects is logged', async () => {
   let finishModel;
-  modelClient.predict = () => new Promise((resolve) => (finishModel = resolve));
+  batcher.predict = () => new Promise((resolve) => (finishModel = resolve));
   await assert.rejects(infer({ prompt: 'hello' }, { signal: AbortSignal.timeout(100) }));
   assert.equal((await nextLog()).error.code, 'CLIENT_DISCONNECTED');
-  finishModel(await echo([{ id: 'a', prompt: 'late' }]));
+  finishModel(await echo('a', 'late'));
 });
 
 test('unknown routes return a JSON 404', async () => {

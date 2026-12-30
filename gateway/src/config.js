@@ -21,4 +21,9 @@ export const config = {
     url: readUrl('MODEL_BACKEND_URL', 'http://localhost:4000'),
     timeoutMs: readInteger('MODEL_TIMEOUT_MS', 10_000, { min: 1, max: 300_000 }),
   },
+  batching: {
+    windowMs: readInteger('BATCH_WINDOW_MS', 50, { min: 0, max: 10_000 }),
+    maxSize: readInteger('BATCH_MAX_SIZE', 16, { min: 1, max: 1000 }),
+    maxInFlight: readInteger('BATCH_MAX_IN_FLIGHT', 1, { min: 1, max: 1000 }),
+  },
 };

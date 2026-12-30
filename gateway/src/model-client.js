@@ -38,6 +38,9 @@ export class ModelClient {
     }
 
     const { outputs } = await response.json();
+    if (!Array.isArray(outputs)) {
+      throw new ModelError('MODEL_FAILURE', 502, 'Model backend answered without outputs');
+    }
     return outputs;
   }
 
