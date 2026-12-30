@@ -1,22 +1,128 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { once } from 'node:events';
+import { after, before, beforeEach, test } from 'node:test';
+import pino from 'pino';
 import { createApp } from '../src/app.js';
+import { ModelError } from '../src/model-client.js';
+
+const echo = async (inputs) => ({
+  outputs: inputs.map(({ id, prompt }) => ({ id, output: `echo: ${prompt}` })),
+  latencyMs: 12.34,
+});
+const modelClient = { predict: echo };
+
+let logs = [];
+const logger = pino({}, { write: (line) => logs.push(JSON.parse(line)) });
 
 let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp().listen(0);
-  await new Promise((resolve) => server.once('listening', resolve));
+  server = createApp({ modelClient, logger }).listen(0);
+  await once(server, 'listening');
   baseUrl = `http://localhost:${server.address().port}`;
 });
 
+beforeEach(() => {
+  logs = [];
+  modelClient.predict = echo;
+});
+
 after(() => server.close());
+
+const infer = (body, options) =>
+  fetch(`${baseUrl}/infer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+    ...options,
+  });
+
+/** The log line is written just after the response is sent, so wait for it. */
+async function nextLog() {
+  while (logs.length === 0) await new Promise(setImmediate);
+  assert.equal(logs.length, 1);
+  return logs[0];
+}
 
 test('GET /health reports the service is up', async () => {
   const res = await fetch(`${baseUrl}/health`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { status: 'ok', service: 'gateway' });
+});
+
+test('POST /infer returns the model output and logs the request', async () => {
+  const res = await infer({ prompt: 'hello' });
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.output, 'echo: hello');
+  assert.equal(res.headers.get('x-request-id'), body.requestId);
+
+  const log = await nextLog();
+  assert.equal(log.requestId, body.requestId);
+  assert.equal(log.status, 200);
+  assert.equal(log.modelLatencyMs, 12.3);
+  assert.equal(typeof log.totalLatencyMs, 'number');
+  assert.equal(log.error, undefined);
+});
+
+test('prompts are not written to the logs', async () => {
+  await infer({ prompt: 'my secret' });
+  assert.ok(!JSON.stringify(await nextLog()).includes('my secret'));
+});
+
+test('every request gets a different ID', async () => {
+  const [a, b] = await Promise.all([infer({ prompt: 'x' }), infer({ prompt: 'x' })]);
+  assert.notEqual(a.headers.get('x-request-id'), b.headers.get('x-request-id'));
+});
+
+const invalidBodies = {
+  'a missing prompt': {},
+  'a blank prompt': { prompt: '  ' },
+  'a prompt that is not text': { prompt: 5 },
+  'a prompt that is too long': { prompt: 'x'.repeat(8001) },
+  'malformed JSON': '{"prompt":',
+};
+for (const [name, body] of Object.entries(invalidBodies)) {
+  test(`POST /infer rejects and logs ${name}`, async () => {
+    const res = await infer(body);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, 'INVALID_REQUEST');
+    assert.equal((await nextLog()).error.code, 'INVALID_REQUEST');
+  });
+}
+
+test('a model error is returned and logged with its latency', async () => {
+  modelClient.predict = async () => {
+    throw Object.assign(new ModelError('MODEL_TIMEOUT', 504, 'too slow'), { latencyMs: 200 });
+  };
+  const res = await infer({ prompt: 'hello' });
+  const body = await res.json();
+  assert.equal(res.status, 504);
+  assert.deepEqual(body.error, { code: 'MODEL_TIMEOUT', message: 'too slow' });
+
+  const log = await nextLog();
+  assert.equal(log.requestId, body.requestId);
+  assert.equal(log.error.code, 'MODEL_TIMEOUT');
+  assert.equal(log.modelLatencyMs, 200);
+});
+
+test('an unexpected error hides its details from the client but logs them', async () => {
+  modelClient.predict = async () => {
+    throw new Error('internal detail');
+  };
+  const res = await infer({ prompt: 'hello' });
+  assert.equal(res.status, 500);
+  assert.ok(!(await res.text()).includes('internal detail'));
+  assert.match((await nextLog()).error.stack, /internal detail/);
+});
+
+test('a client that disconnects is logged', async () => {
+  let finishModel;
+  modelClient.predict = () => new Promise((resolve) => (finishModel = resolve));
+  await assert.rejects(infer({ prompt: 'hello' }, { signal: AbortSignal.timeout(100) }));
+  assert.equal((await nextLog()).error.code, 'CLIENT_DISCONNECTED');
+  finishModel(await echo([{ id: 'a', prompt: 'late' }]));
 });
 
 test('unknown routes return a JSON 404', async () => {

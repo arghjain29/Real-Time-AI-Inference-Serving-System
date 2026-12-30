@@ -1,9 +1,18 @@
+import pino from 'pino';
 import { createApp } from './app.js';
 import { config } from './config.js';
+import { ModelClient } from './model-client.js';
 
-const server = createApp().listen(config.port, (error) => {
+const logger = pino({
+  base: { service: 'gateway' },
+  timestamp: pino.stdTimeFunctions.isoTime,
+  formatters: { level: (label) => ({ level: label }) },
+});
+const modelClient = new ModelClient(config.model);
+
+const server = createApp({ modelClient, logger }).listen(config.port, (error) => {
   if (error) throw error;
-  console.log(`gateway listening on port ${config.port}`);
+  logger.info({ port: config.port, modelUrl: config.model.url }, 'gateway listening');
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -1,14 +1,24 @@
-function readPort(name, fallback) {
+function readInteger(name, fallback, { min, max }) {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
 
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`${name} must be a port between 1 and 65535, got "${raw}"`);
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
   }
-  return port;
+  return value;
+}
+
+function readUrl(name, fallback) {
+  const raw = process.env[name] || fallback;
+  if (!URL.canParse(raw)) throw new Error(`${name} must be a valid URL, got "${raw}"`);
+  return raw.replace(/\/+$/, '');
 }
 
 export const config = {
-  port: readPort('GATEWAY_PORT', 3000),
+  port: readInteger('GATEWAY_PORT', 3000, { min: 1, max: 65535 }),
+  model: {
+    url: readUrl('MODEL_BACKEND_URL', 'http://localhost:4000'),
+    timeoutMs: readInteger('MODEL_TIMEOUT_MS', 10_000, { min: 1, max: 300_000 }),
+  },
 };
