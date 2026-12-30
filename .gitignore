@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+
+.cache/
+models/
+
+logs/
+*.log
+coverage/
+*.pdf
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
