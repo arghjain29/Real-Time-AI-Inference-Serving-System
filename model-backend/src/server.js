@@ -1,7 +1,10 @@
 import { createApp } from './app.js';
 import { config } from './config.js';
+import { StubModel } from './stub-model.js';
 
-const server = createApp().listen(config.port, (error) => {
+const model = new StubModel(config.model, config.faults);
+
+const server = createApp({ model }).listen(config.port, (error) => {
   if (error) throw error;
   console.log(`model-backend listening on port ${config.port}`);
 });
