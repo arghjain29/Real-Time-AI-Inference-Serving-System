@@ -60,6 +60,20 @@ test('opens after N failures in a row', async () => {
   assert.equal(breaker.tripCount, 1);
 });
 
+test('the status shows how close the circuit is to opening and when it last did', async () => {
+  await call(fail, 2);
+  assert.deepEqual(breaker.getStatus(), {
+    state: 'closed',
+    tripCount: 0,
+    consecutiveFailures: 2,
+    lastOpenedAt: null,
+  });
+  await call(fail);
+  const { state, lastOpenedAt } = breaker.getStatus();
+  assert.equal(state, 'open');
+  assert.equal(lastOpenedAt, new Date().toISOString());
+});
+
 test('a success in between resets the count', async () => {
   await call(fail, 2);
   await call(succeed);

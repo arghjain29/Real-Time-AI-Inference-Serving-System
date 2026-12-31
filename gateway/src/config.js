@@ -39,6 +39,9 @@ export const config = {
     halfOpenPercent: readNumber('BREAKER_HALF_OPEN_PERCENT', 10, { min: 0.1, max: 100 }),
     successesToClose: readInteger('BREAKER_SUCCESSES_TO_CLOSE', 3, { min: 1, max: 1000 }),
   },
+  metrics: {
+    windowMs: readInteger('METRICS_WINDOW_SECONDS', 60, { min: 1, max: 3600 }) * 1000,
+  },
   embeddingModel: process.env.EMBEDDING_MODEL || 'Xenova/all-MiniLM-L6-v2',
   cache: {
     threshold: readNumber('CACHE_SIMILARITY_THRESHOLD', 0.85, { min: 0, max: 1 }),

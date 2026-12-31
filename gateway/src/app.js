@@ -17,8 +17,14 @@ function sendError(res, status, code, message, logDetails = {}) {
 }
 
 /** Results and errors from the batcher both say which batch they came from. */
-function logModelCall(log, { batchId, batchSize, latencyMs }) {
-  Object.assign(log, { batchId, batchSize, modelLatencyMs: latencyMs });
+function logModelCall(log, { batchId, batchSize, latencyMs, queueMs, inferenceMs }) {
+  Object.assign(log, {
+    batchId,
+    batchSize,
+    modelLatencyMs: latencyMs,
+    modelQueueLatencyMs: queueMs,
+    modelInferenceLatencyMs: inferenceMs,
+  });
 }
 
 /** The cache only saves work, so a problem with it must not fail the request. */
@@ -37,7 +43,7 @@ async function lookUpCache(cache, prompt, log) {
   return cached;
 }
 
-export function createApp({ batcher, breaker, cache, logger }) {
+export function createApp({ batcher, breaker, cache, logger, metrics }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -45,8 +51,16 @@ export function createApp({ batcher, breaker, cache, logger }) {
     res.json({ status: 'ok', service: 'gateway' });
   });
 
+  app.get('/metrics', (req, res) => {
+    res.json({
+      circuitBreaker: breaker.getStatus(),
+      now: { ...batcher.getStatus(), cacheEntries: cache.entries.size },
+      ...metrics.report(),
+    });
+  });
+
   // The log comes before JSON parsing so that malformed requests are logged too.
-  app.post('/infer', requestLog(logger), express.json(), async (req, res) => {
+  app.post('/infer', requestLog({ logger, metrics }), express.json(), async (req, res) => {
     const prompt = req.body?.prompt;
     const problem = findPromptProblem(prompt);
     if (problem) return sendError(res, 400, 'INVALID_REQUEST', problem);

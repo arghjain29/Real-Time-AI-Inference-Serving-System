@@ -4,6 +4,7 @@ import { Batcher } from './batcher.js';
 import { CircuitBreaker } from './circuit-breaker.js';
 import { config } from './config.js';
 import { Embedder } from './embedder.js';
+import { Metrics } from './metrics.js';
 import { ModelClient } from './model-client.js';
 import { SemanticCache } from './semantic-cache.js';
 
@@ -12,7 +13,8 @@ const logger = pino({
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: { level: (label) => ({ level: label }) },
 });
-const modelClient = new ModelClient(config.model);
+const metrics = new Metrics(config.metrics);
+const modelClient = new ModelClient({ ...config.model, onCall: (call) => metrics.recordModelCall(call) });
 const breaker = new CircuitBreaker({
   modelClient,
   ...config.breaker,
@@ -22,7 +24,7 @@ const batcher = new Batcher({ modelClient: breaker, ...config.batching });
 const embedder = await Embedder.load(config.embeddingModel);
 const cache = new SemanticCache({ embedder, ...config.cache });
 
-const server = createApp({ batcher, breaker, cache, logger }).listen(config.port, (error) => {
+const server = createApp({ batcher, breaker, cache, logger, metrics }).listen(config.port, (error) => {
   if (error) throw error;
   logger.info({ port: config.port, modelUrl: config.model.url }, 'gateway listening');
 });

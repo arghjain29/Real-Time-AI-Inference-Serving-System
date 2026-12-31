@@ -7,21 +7,26 @@ export class ModelError extends Error {
   }
 }
 
-/** Sends batches to the model backend and measures how long each call takes. */
+/** Sends batches to the model backend and reports how each call went to `onCall`. */
 export class ModelClient {
-  constructor({ url, timeoutMs }) {
+  constructor({ url, timeoutMs, onCall = () => {} }) {
     this.url = url;
     this.timeoutMs = timeoutMs;
+    this.onCall = onCall;
   }
 
   async predict(inputs) {
     const startedAt = performance.now();
+    const batchSize = inputs.length;
     try {
-      const outputs = await this.callBackend(inputs);
-      return { outputs, latencyMs: performance.now() - startedAt };
+      const { outputs, queueMs, inferenceMs } = await this.callBackend(inputs);
+      const timings = { latencyMs: performance.now() - startedAt, queueMs, inferenceMs };
+      this.onCall({ batchSize, ...timings });
+      return { outputs, ...timings };
     } catch (error) {
       const modelError = this.toModelError(error);
       modelError.latencyMs = performance.now() - startedAt;
+      this.onCall({ batchSize, latencyMs: modelError.latencyMs, error: modelError.code });
       throw modelError;
     }
   }
@@ -37,11 +42,11 @@ export class ModelClient {
       throw new ModelError('MODEL_FAILURE', 502, `Model backend answered with status ${response.status}`);
     }
 
-    const { outputs } = await response.json();
-    if (!Array.isArray(outputs)) {
+    const answer = await response.json();
+    if (!Array.isArray(answer?.outputs)) {
       throw new ModelError('MODEL_FAILURE', 502, 'Model backend answered without outputs');
     }
-    return outputs;
+    return answer;
   }
 
   toModelError(error) {

@@ -41,6 +41,15 @@ export class CircuitBreaker {
     return this.state;
   }
 
+  getStatus() {
+    return {
+      state: this.getState(),
+      tripCount: this.tripCount,
+      consecutiveFailures: this.failures,
+      lastOpenedAt: this.openedAt === null ? null : new Date(this.openedAt).toISOString(),
+    };
+  }
+
   /** Throws if a new request must not go to the model right now. */
   checkRequest() {
     const state = this.getState();

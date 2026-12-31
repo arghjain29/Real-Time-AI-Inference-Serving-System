@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { after, before, beforeEach, test } from 'node:test';
 import pino from 'pino';
 import { createApp } from '../src/app.js';
+import { Metrics } from '../src/metrics.js';
 import { ModelError } from '../src/model-client.js';
 
 const echo = async (id, prompt) => ({
@@ -10,11 +11,14 @@ const echo = async (id, prompt) => ({
   batchId: 'batch-1',
   batchSize: 3,
   latencyMs: 12.34,
+  queueMs: 2,
+  inferenceMs: 10,
 });
-const batcher = { predict: echo };
+const batcher = { predict: echo, getStatus: () => ({ requestsWaiting: 0, batchesInFlight: 0 }) };
 const miss = async () => ({ status: 'miss', embedding: [1] });
-const cache = { lookup: miss };
-const breaker = { getState: () => 'closed' };
+const cache = { lookup: miss, entries: new Map() };
+const breaker = { getState: () => 'closed', getStatus: () => ({ state: 'closed', tripCount: 0 }) };
+const metrics = new Metrics({ windowMs: 60_000 });
 let stored = [];
 
 let logs = [];
@@ -24,7 +28,7 @@ let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp({ batcher, breaker, cache, logger }).listen(0);
+  server = createApp({ batcher, breaker, cache, logger, metrics }).listen(0);
   await once(server, 'listening');
   baseUrl = `http://localhost:${server.address().port}`;
 });
@@ -75,8 +79,23 @@ test('POST /infer returns the model output and logs the request', async () => {
   assert.equal(log.batchId, 'batch-1');
   assert.equal(log.batchSize, 3);
   assert.equal(log.modelLatencyMs, 12.3);
+  assert.equal(log.modelQueueLatencyMs, 2);
+  assert.equal(log.modelInferenceLatencyMs, 10);
   assert.equal(typeof log.totalLatencyMs, 'number');
   assert.equal(log.error, undefined);
+});
+
+test('GET /metrics counts requests and shows the state of every part', async () => {
+  const getMetrics = async () => (await fetch(`${baseUrl}/metrics`)).json();
+  const { sinceStart: earlier } = await getMetrics();
+  await infer({ prompt: 'hello' });
+  await nextLog();
+
+  const report = await getMetrics();
+  assert.equal(report.sinceStart.requests.total, earlier.requests.total + 1);
+  assert.equal(report.sinceStart.cache.misses, earlier.cache.misses + 1);
+  assert.deepEqual(report.now, { requestsWaiting: 0, batchesInFlight: 0, cacheEntries: 0 });
+  assert.deepEqual(report.circuitBreaker, { state: 'closed', tripCount: 0 });
 });
 
 test('the response does not reveal that the request was batched', async () => {

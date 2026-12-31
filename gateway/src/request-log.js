@@ -15,10 +15,10 @@ function levelFor(status) {
 }
 
 /**
- * Gives each request an ID and writes one log line when it ends.
+ * Gives each request an ID. When it ends, writes one log line and counts it in the metrics.
  * Handlers add details to that line by setting fields on `res.locals.log`.
  */
-export function requestLog(logger) {
+export function requestLog({ logger, metrics }) {
   return (req, res, next) => {
     const startedAt = performance.now();
     const requestId = randomUUID();
@@ -33,10 +33,12 @@ export function requestLog(logger) {
 
       if (!res.writableFinished) {
         entry.error ??= { code: 'CLIENT_DISCONNECTED', message: 'Client left before the response was sent' };
+        metrics.recordRequest(entry);
         logger.warn(entry, 'request aborted');
         return;
       }
       entry.status = res.statusCode;
+      metrics.recordRequest(entry);
       logger[levelFor(res.statusCode)](entry, 'request completed');
     });
 

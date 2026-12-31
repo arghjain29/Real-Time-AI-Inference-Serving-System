@@ -36,6 +36,10 @@ export class Batcher {
     });
   }
 
+  getStatus() {
+    return { requestsWaiting: this.waiting.length, batchesInFlight: this.inFlight };
+  }
+
   sendIfReady() {
     if (this.windowClosed && this.inFlight < this.maxInFlight) this.sendBatch();
   }
@@ -50,8 +54,8 @@ export class Batcher {
     this.inFlight += 1;
     try {
       const inputs = batch.map(({ id, prompt }) => ({ id, prompt }));
-      const { outputs, latencyMs } = await this.modelClient.predict(inputs);
-      this.deliver(batch, outputs, { ...details, latencyMs });
+      const { outputs, ...timings } = await this.modelClient.predict(inputs);
+      this.deliver(batch, outputs, { ...details, ...timings });
     } catch (error) {
       Object.assign(error, details);
       for (const request of batch) request.reject(error);
