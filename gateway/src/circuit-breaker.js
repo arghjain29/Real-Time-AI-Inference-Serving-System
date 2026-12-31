@@ -1,4 +1,4 @@
-import { ModelError } from './model-client.js';
+import { ModelError } from "./model-client.js";
 
 /**
  * Wraps the model client and stops calling a model that keeps failing.
@@ -27,7 +27,7 @@ export class CircuitBreaker {
     this.successesToClose = successesToClose;
     this.onStateChange = onStateChange;
 
-    this.state = 'closed';
+    this.state = "closed";
     this.period = 0; // goes up with every state change
     this.tripCount = 0;
     this.openedAt = null;
@@ -35,8 +35,11 @@ export class CircuitBreaker {
   }
 
   getState() {
-    if (this.state === 'open' && Date.now() - this.openedAt >= this.cooldownMs) {
-      this.changeState('half-open', 'cooldown passed');
+    if (
+      this.state === "open" &&
+      Date.now() - this.openedAt >= this.cooldownMs
+    ) {
+      this.changeState("half-open", "cooldown passed");
     }
     return this.state;
   }
@@ -46,15 +49,16 @@ export class CircuitBreaker {
       state: this.getState(),
       tripCount: this.tripCount,
       consecutiveFailures: this.failures,
-      lastOpenedAt: this.openedAt === null ? null : new Date(this.openedAt).toISOString(),
+      lastOpenedAt:
+        this.openedAt === null ? null : new Date(this.openedAt).toISOString(),
     };
   }
 
   /** Throws if a new request must not go to the model right now. */
   checkRequest() {
     const state = this.getState();
-    if (state === 'closed') return;
-    if (state === 'half-open') {
+    if (state === "closed") return;
+    if (state === "half-open") {
       const isProbe = this.halfOpenRequests % this.probeEvery === 0;
       this.halfOpenRequests += 1;
       if (isProbe) return;
@@ -65,7 +69,7 @@ export class CircuitBreaker {
   /** Sends a batch to the model and learns from the result. */
   async predict(inputs) {
     // The circuit may have opened while these requests were waiting for their batch.
-    if (this.getState() === 'open') throw this.createOpenError();
+    if (this.getState() === "open") throw this.createOpenError();
 
     const { period } = this;
     let isRecorded = false;
@@ -76,7 +80,10 @@ export class CircuitBreaker {
     };
 
     // Counts a slow call as soon as it passes the threshold, without waiting for it to end.
-    const slowTimer = setTimeout(() => recordOnce('MODEL_SLOW'), this.latencyThresholdMs);
+    const slowTimer = setTimeout(
+      () => recordOnce("MODEL_SLOW"),
+      this.latencyThresholdMs,
+    );
     try {
       const result = await this.modelClient.predict(inputs);
       recordOnce(null);
@@ -95,14 +102,14 @@ export class CircuitBreaker {
 
     if (failure) {
       this.failures += 1;
-      const limit = this.state === 'half-open' ? 1 : this.failureThreshold;
-      if (this.failures >= limit) this.changeState('open', failure);
+      const limit = this.state === "half-open" ? 1 : this.failureThreshold;
+      if (this.failures >= limit) this.changeState("open", failure);
       return;
     }
     this.failures = 0;
     this.successes += 1;
-    if (this.state === 'half-open' && this.successes >= this.successesToClose) {
-      this.changeState('closed', 'model recovered');
+    if (this.state === "half-open" && this.successes >= this.successesToClose) {
+      this.changeState("closed", "model recovered");
     }
   }
 
@@ -111,7 +118,7 @@ export class CircuitBreaker {
     this.state = to;
     this.period += 1;
     this.resetCounters();
-    if (to === 'open') {
+    if (to === "open") {
       this.openedAt = Date.now();
       this.tripCount += 1;
     }
@@ -125,7 +132,11 @@ export class CircuitBreaker {
   }
 
   createOpenError() {
-    const error = new ModelError('CIRCUIT_OPEN', 503, 'The model is temporarily unavailable, please retry later');
+    const error = new ModelError(
+      "CIRCUIT_OPEN",
+      503,
+      "The model is temporarily unavailable, please retry later",
+    );
     const remainingMs = this.openedAt + this.cooldownMs - Date.now();
     error.retryAfterSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
     return error;

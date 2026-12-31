@@ -1,17 +1,18 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID } from "node:crypto";
 
 /** Rounds every latency field to 0.1ms to keep log lines readable. */
 function roundLatencies(entry) {
   for (const [name, value] of Object.entries(entry)) {
-    if (name.endsWith('LatencyMs') && value !== undefined) entry[name] = Math.round(value * 10) / 10;
+    if (name.endsWith("LatencyMs") && value !== undefined)
+      entry[name] = Math.round(value * 10) / 10;
   }
   return entry;
 }
 
 function levelFor(status) {
-  if (status >= 500) return 'error';
-  if (status >= 400) return 'warn';
-  return 'info';
+  if (status >= 500) return "error";
+  if (status >= 400) return "warn";
+  return "info";
 }
 
 /**
@@ -24,22 +25,29 @@ export function requestLog({ logger, metrics }) {
     const requestId = randomUUID();
     res.locals.requestId = requestId;
     res.locals.log = {};
-    res.set('X-Request-Id', requestId);
+    res.set("X-Request-Id", requestId);
 
     // 'close' also fires when the client disconnects before getting an answer.
-    res.on('close', () => {
+    res.on("close", () => {
       const totalLatencyMs = performance.now() - startedAt;
-      const entry = roundLatencies({ requestId, ...res.locals.log, totalLatencyMs });
+      const entry = roundLatencies({
+        requestId,
+        ...res.locals.log,
+        totalLatencyMs,
+      });
 
       if (!res.writableFinished) {
-        entry.error ??= { code: 'CLIENT_DISCONNECTED', message: 'Client left before the response was sent' };
+        entry.error ??= {
+          code: "CLIENT_DISCONNECTED",
+          message: "Client left before the response was sent",
+        };
         metrics.recordRequest(entry);
-        logger.warn(entry, 'request aborted');
+        logger.warn(entry, "request aborted");
         return;
       }
       entry.status = res.statusCode;
       metrics.recordRequest(entry);
-      logger[levelFor(res.statusCode)](entry, 'request completed');
+      logger[levelFor(res.statusCode)](entry, "request completed");
     });
 
     next();

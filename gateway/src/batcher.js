@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { ModelError } from './model-client.js';
+import { randomUUID } from "node:crypto";
+import { ModelError } from "./model-client.js";
 
 /**
  * Groups single requests into batches for the model. A batch is sent when:
@@ -37,7 +37,10 @@ export class Batcher {
   }
 
   getStatus() {
-    return { requestsWaiting: this.waiting.length, batchesInFlight: this.inFlight };
+    return {
+      requestsWaiting: this.waiting.length,
+      batchesInFlight: this.inFlight,
+    };
   }
 
   sendIfReady() {
@@ -72,7 +75,11 @@ export class Batcher {
       if (outputById.has(id)) {
         resolve({ output: outputById.get(id), ...details });
       } else {
-        const error = new ModelError('MODEL_FAILURE', 502, 'Model backend returned no output for this request');
+        const error = new ModelError(
+          "MODEL_FAILURE",
+          502,
+          "Model backend returned no output for this request",
+        );
         reject(Object.assign(error, details));
       }
     }

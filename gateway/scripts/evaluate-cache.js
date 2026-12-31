@@ -2,16 +2,20 @@
  * Measures how well the semantic cache separates prompts that mean the same from
  * prompts that only look alike. Run: npm run evaluate-cache -- [model name] [--details]
  */
-import { readFile } from 'node:fs/promises';
-import { Embedder } from '../src/embedder.js';
-import { findConflict } from '../src/prompt-guard.js';
-import { similarity } from '../src/semantic-cache.js';
+import { readFile } from "node:fs/promises";
+import { Embedder } from "../src/embedder.js";
+import { findConflict } from "../src/prompt-guard.js";
+import { similarity } from "../src/semantic-cache.js";
 
 const THRESHOLDS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 
-const modelName = process.argv.slice(2).find((arg) => arg !== '--details') ?? 'Xenova/all-MiniLM-L6-v2';
+const modelName =
+  process.argv.slice(2).find((arg) => arg !== "--details") ??
+  "Xenova/all-MiniLM-L6-v2";
 const embedder = await Embedder.load(modelName);
-const pairs = JSON.parse(await readFile(new URL('./cache-pairs.json', import.meta.url), 'utf8'));
+const pairs = JSON.parse(
+  await readFile(new URL("./cache-pairs.json", import.meta.url), "utf8"),
+);
 
 const scorePairs = (list) =>
   Promise.all(
@@ -24,28 +28,39 @@ const scorePairs = (list) =>
   );
 
 const count = (scored, threshold, useGuard) =>
-  scored.filter(({ score, conflict }) => score >= threshold && !(useGuard && conflict)).length;
+  scored.filter(
+    ({ score, conflict }) => score >= threshold && !(useGuard && conflict),
+  ).length;
 
 console.log(`Model: ${modelName}`);
 for (const [name, { same, different }] of Object.entries(pairs)) {
   const scoredSame = await scorePairs(same);
   const scoredDifferent = await scorePairs(different);
 
-  console.log(`\n${name} set: ${same.length} pairs with the same meaning, ${different.length} with a different one`);
+  console.log(
+    `\n${name} set: ${same.length} pairs with the same meaning, ${different.length} with a different one`,
+  );
   console.table(
     THRESHOLDS.map((threshold) => ({
       threshold,
-      'correct hits': count(scoredSame, threshold, false),
-      'wrong hits': count(scoredDifferent, threshold, false),
-      'correct hits (guard)': count(scoredSame, threshold, true),
-      'wrong hits (guard)': count(scoredDifferent, threshold, true),
+      "correct hits": count(scoredSame, threshold, false),
+      "wrong hits": count(scoredDifferent, threshold, false),
+      "correct hits (guard)": count(scoredSame, threshold, true),
+      "wrong hits (guard)": count(scoredDifferent, threshold, true),
     })),
   );
 
-  if (process.argv.includes('--details')) {
-    for (const [label, scored] of [['SAME', scoredSame], ['DIFFERENT', scoredDifferent]]) {
-      for (const { a, b, score, conflict } of scored.toSorted((x, y) => y.score - x.score)) {
-        console.log(`${label} ${score.toFixed(3)} ${conflict ?? '-'} | ${a} | ${b}`);
+  if (process.argv.includes("--details")) {
+    for (const [label, scored] of [
+      ["SAME", scoredSame],
+      ["DIFFERENT", scoredDifferent],
+    ]) {
+      for (const { a, b, score, conflict } of scored.toSorted(
+        (x, y) => y.score - x.score,
+      )) {
+        console.log(
+          `${label} ${score.toFixed(3)} ${conflict ?? "-"} | ${a} | ${b}`,
+        );
       }
     }
   }

@@ -1,5 +1,6 @@
 const round = (value, digits = 1) => Number(value.toFixed(digits));
-const ratio = (part, whole, digits = 3) => (whole === 0 ? null : round(part / whole, digits));
+const ratio = (part, whole, digits = 3) =>
+  whole === 0 ? null : round(part / whole, digits);
 const increment = (counts, key) => (counts[key] = (counts[key] ?? 0) + 1);
 
 /** p50, p95 and p99 (nearest rank) of the values, ignoring missing ones. */
@@ -14,13 +15,20 @@ export function percentiles(values) {
 
 /** Client errors and disconnects are kept apart from failures on our side. */
 function outcomeOf({ status }) {
-  if (status === undefined) return 'aborted';
-  if (status >= 500) return 'failed';
-  return status >= 400 ? 'invalid' : 'succeeded';
+  if (status === undefined) return "aborted";
+  if (status >= 500) return "failed";
+  return status >= 400 ? "invalid" : "succeeded";
 }
 
 const createCounts = () => ({
-  requests: { total: 0, succeeded: 0, failed: 0, invalid: 0, aborted: 0, errors: {} },
+  requests: {
+    total: 0,
+    succeeded: 0,
+    failed: 0,
+    invalid: 0,
+    aborted: 0,
+    errors: {},
+  },
   cache: { hit: 0, miss: 0, stale: 0, bypass: 0, similaritySum: 0 },
   model: { calls: 0, inputs: 0, errors: {}, batchSizes: {} },
 });
@@ -30,7 +38,7 @@ function countRequest({ requests, cache }, event) {
   requests[outcomeOf(event)] += 1;
   if (event.error) increment(requests.errors, event.error.code);
   if (event.cache) cache[event.cache] += 1;
-  if (event.cache === 'hit') cache.similaritySum += event.cacheSimilarity;
+  if (event.cache === "hit") cache.similaritySum += event.cacheSimilarity;
 }
 
 function countModelCall({ model }, { batchSize, error }) {
@@ -69,7 +77,8 @@ class RecentEvents {
 
   add(event) {
     const now = Date.now();
-    if (this.events.length > 0 && this.events[0].at <= now - 2 * this.windowMs) this.events = this.current();
+    if (this.events.length > 0 && this.events[0].at <= now - 2 * this.windowMs)
+      this.events = this.current();
     this.events.push({ ...event, at: now });
   }
 
@@ -135,13 +144,22 @@ export class Metrics {
 
   /** Failures are separate: instant rejections would make the percentiles look good in an outage. */
   reportLatency(requests) {
-    const latencyOf = (group) => percentiles(group.map((request) => request.totalLatencyMs));
-    const succeeded = requests.filter((request) => outcomeOf(request) === 'succeeded');
+    const latencyOf = (group) =>
+      percentiles(group.map((request) => request.totalLatencyMs));
+    const succeeded = requests.filter(
+      (request) => outcomeOf(request) === "succeeded",
+    );
     return {
       succeeded: latencyOf(succeeded),
-      answeredByCache: latencyOf(succeeded.filter(({ cache }) => cache === 'hit')),
-      answeredByModel: latencyOf(succeeded.filter(({ cache }) => cache === 'miss' || cache === 'bypass')),
-      failed: latencyOf(requests.filter((request) => outcomeOf(request) === 'failed')),
+      answeredByCache: latencyOf(
+        succeeded.filter(({ cache }) => cache === "hit"),
+      ),
+      answeredByModel: latencyOf(
+        succeeded.filter(({ cache }) => cache === "miss" || cache === "bypass"),
+      ),
+      failed: latencyOf(
+        requests.filter((request) => outcomeOf(request) === "failed"),
+      ),
     };
   }
 

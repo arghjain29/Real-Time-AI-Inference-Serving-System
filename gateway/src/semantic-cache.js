@@ -1,4 +1,4 @@
-import { findConflict } from './prompt-guard.js';
+import { findConflict } from "./prompt-guard.js";
 
 /** Cosine similarity. The vectors already have length 1, so a dot product is enough. */
 export function similarity(a, b) {
@@ -30,22 +30,27 @@ export class SemanticCache {
    * - { status: 'bypass' } when the cache is off or can't judge this prompt
    */
   async lookup(prompt) {
-    if (this.maxEntries === 0) return { status: 'bypass' };
+    if (this.maxEntries === 0) return { status: "bypass" };
 
     const embedding = await this.embedder.embed(prompt);
-    if (!embedding) return { status: 'bypass' };
+    if (!embedding) return { status: "bypass" };
 
     const matches = this.findMatches(prompt, embedding);
     const fresh = matches.find(({ entry }) => entry.expiresAt > Date.now());
-    if (fresh) return { status: 'hit', ...this.use(fresh) };
+    if (fresh) return { status: "hit", ...this.use(fresh) };
 
     const stale = matches[0] && this.use(matches[0]);
-    return { status: 'miss', embedding, stale };
+    return { status: "miss", embedding, stale };
   }
 
   store(prompt, embedding, output) {
     this.entries.delete(prompt);
-    this.entries.set(prompt, { prompt, embedding, output, expiresAt: Date.now() + this.ttlMs });
+    this.entries.set(prompt, {
+      prompt,
+      embedding,
+      output,
+      expiresAt: Date.now() + this.ttlMs,
+    });
 
     if (this.entries.size > this.maxEntries) {
       const leastRecentlyUsed = this.entries.keys().next().value;
@@ -57,8 +62,14 @@ export class SemanticCache {
   findMatches(prompt, embedding) {
     this.removeOldEntries();
     return [...this.entries.values()]
-      .map((entry) => ({ entry, score: similarity(embedding, entry.embedding) }))
-      .filter(({ entry, score }) => score >= this.threshold && !findConflict(prompt, entry.prompt))
+      .map((entry) => ({
+        entry,
+        score: similarity(embedding, entry.embedding),
+      }))
+      .filter(
+        ({ entry, score }) =>
+          score >= this.threshold && !findConflict(prompt, entry.prompt),
+      )
       .toSorted((a, b) => b.score - a.score);
   }
 

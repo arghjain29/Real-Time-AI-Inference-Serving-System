@@ -1,4 +1,4 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { setTimeout as delay } from "node:timers/promises";
 
 export class ModelFailure extends Error {}
 
@@ -26,7 +26,13 @@ export class StubModel {
   /** Adds a batch to the queue. The promise settles once the runner has processed it. */
   predict(inputs, { signal } = {}) {
     return new Promise((resolve, reject) => {
-      this.queue.push({ inputs, signal, resolve, reject, queuedAt: performance.now() });
+      this.queue.push({
+        inputs,
+        signal,
+        resolve,
+        reject,
+        queuedAt: performance.now(),
+      });
       this.startRunner();
     });
   }
@@ -63,11 +69,14 @@ export class StubModel {
 
     // This is like a GPU out-of-memory error, a failure loses the whole batch.
     if (this.random() < failureRate) {
-      throw new ModelFailure('Simulated model failure');
+      throw new ModelFailure("Simulated model failure");
     }
 
     return {
-      outputs: inputs.map(({ id, prompt }) => ({ id, output: `Simulated answer to: ${prompt}` })),
+      outputs: inputs.map(({ id, prompt }) => ({
+        id,
+        output: `Simulated answer to: ${prompt}`,
+      })),
       queueMs: startedAt - queuedAt,
       inferenceMs: performance.now() - startedAt,
     };

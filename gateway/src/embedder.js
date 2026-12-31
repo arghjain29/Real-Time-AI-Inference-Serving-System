@@ -1,7 +1,7 @@
-import { fileURLToPath } from 'node:url';
-import { env, pipeline } from '@huggingface/transformers';
+import { fileURLToPath } from "node:url";
+import { env, pipeline } from "@huggingface/transformers";
 
-env.cacheDir = fileURLToPath(new URL('../.cache', import.meta.url));
+env.cacheDir = fileURLToPath(new URL("../.cache", import.meta.url));
 
 const MAX_TOKENS = 256;
 
@@ -12,7 +12,9 @@ export class Embedder {
   }
 
   static async load(modelName) {
-    return new Embedder(await pipeline('feature-extraction', modelName, { dtype: 'q8' }));
+    return new Embedder(
+      await pipeline("feature-extraction", modelName, { dtype: "q8" }),
+    );
   }
 
   /**
@@ -22,9 +24,13 @@ export class Embedder {
   async embed(text) {
     const { tokenizer } = this.extractor;
     const tokens = tokenizer.encode(text);
-    if (tokens.length > MAX_TOKENS || tokens.includes(tokenizer.unk_token_id)) return null;
+    if (tokens.length > MAX_TOKENS || tokens.includes(tokenizer.unk_token_id))
+      return null;
 
-    const { data } = await this.extractor(text, { pooling: 'mean', normalize: true });
+    const { data } = await this.extractor(text, {
+      pooling: "mean",
+      normalize: true,
+    });
     return data;
   }
 }
