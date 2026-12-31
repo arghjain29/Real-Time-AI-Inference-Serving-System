@@ -1,6 +1,7 @@
 import pino from 'pino';
 import { createApp } from './app.js';
 import { Batcher } from './batcher.js';
+import { CircuitBreaker } from './circuit-breaker.js';
 import { config } from './config.js';
 import { Embedder } from './embedder.js';
 import { ModelClient } from './model-client.js';
@@ -12,11 +13,16 @@ const logger = pino({
   formatters: { level: (label) => ({ level: label }) },
 });
 const modelClient = new ModelClient(config.model);
-const batcher = new Batcher({ modelClient, ...config.batching });
+const breaker = new CircuitBreaker({
+  modelClient,
+  ...config.breaker,
+  onStateChange: (change) => logger.warn(change, 'circuit breaker changed state'),
+});
+const batcher = new Batcher({ modelClient: breaker, ...config.batching });
 const embedder = await Embedder.load(config.embeddingModel);
 const cache = new SemanticCache({ embedder, ...config.cache });
 
-const server = createApp({ batcher, cache, logger }).listen(config.port, (error) => {
+const server = createApp({ batcher, breaker, cache, logger }).listen(config.port, (error) => {
   if (error) throw error;
   logger.info({ port: config.port, modelUrl: config.model.url }, 'gateway listening');
 });

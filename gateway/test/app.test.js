@@ -14,6 +14,7 @@ const echo = async (id, prompt) => ({
 const batcher = { predict: echo };
 const miss = async () => ({ status: 'miss', embedding: [1] });
 const cache = { lookup: miss };
+const breaker = { getState: () => 'closed' };
 let stored = [];
 
 let logs = [];
@@ -23,7 +24,7 @@ let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp({ batcher, cache, logger }).listen(0);
+  server = createApp({ batcher, breaker, cache, logger }).listen(0);
   await once(server, 'listening');
   baseUrl = `http://localhost:${server.address().port}`;
 });
@@ -32,6 +33,7 @@ beforeEach(() => {
   logs = [];
   batcher.predict = echo;
   cache.lookup = miss;
+  breaker.checkRequest = () => {};
   stored = [];
   cache.store = (...args) => stored.push(args);
 });
@@ -108,6 +110,44 @@ test('failed answers and bypassed prompts are not stored', async () => {
   batcher.predict = echo;
   cache.lookup = async () => ({ status: 'bypass' });
   await infer({ prompt: 'hello' });
+  assert.deepEqual(stored, []);
+});
+
+function openCircuit() {
+  batcher.predict = () => assert.fail('the model should not be called');
+  breaker.checkRequest = () => {
+    throw Object.assign(new ModelError('CIRCUIT_OPEN', 503, 'try later'), { retryAfterSeconds: 7 });
+  };
+}
+
+test('an open circuit rejects at once and says when to retry', async () => {
+  openCircuit();
+  const res = await infer({ prompt: 'hello' });
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('retry-after'), '7');
+  assert.equal((await res.json()).error.code, 'CIRCUIT_OPEN');
+  assert.equal((await nextLog()).error.code, 'CIRCUIT_OPEN');
+});
+
+test('an open circuit still serves cached answers', async () => {
+  openCircuit();
+  cache.lookup = async () => ({ status: 'hit', output: 'cached answer', similarity: 0.91 });
+  const res = await infer({ prompt: 'hello' });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).output, 'cached answer');
+});
+
+test('an expired answer is served when the model is unavailable, and the log says why', async () => {
+  openCircuit();
+  cache.lookup = async () => ({ status: 'miss', embedding: [1], stale: { output: 'old answer', similarity: 0.9 } });
+  const res = await infer({ prompt: 'hello' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-cache'), 'stale');
+  assert.equal((await res.json()).output, 'old answer');
+
+  const log = await nextLog();
+  assert.equal(log.cache, 'stale');
+  assert.equal(log.error.code, 'CIRCUIT_OPEN');
   assert.deepEqual(stored, []);
 });
 

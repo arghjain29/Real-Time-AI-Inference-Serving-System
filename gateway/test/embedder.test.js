@@ -11,7 +11,7 @@ before(async () => {
 });
 
 test('the cache matches meaning, not just exact text', async () => {
-  const cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 60_000, maxEntries: 10 });
+  const cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 60_000, maxStaleMs: 0, maxEntries: 10 });
   const { embedding } = await cache.lookup('What is the capital of France?');
   cache.store('What is the capital of France?', embedding, 'Paris');
 

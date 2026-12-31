@@ -37,7 +37,7 @@ async function lookUpCache(cache, prompt, log) {
   return cached;
 }
 
-export function createApp({ batcher, cache, logger }) {
+export function createApp({ batcher, breaker, cache, logger }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -56,14 +56,22 @@ export function createApp({ batcher, cache, logger }) {
     res.set('X-Cache', cached.status);
     if (cached.status === 'hit') return res.json({ requestId, output: cached.output });
 
+    log.circuit = breaker.getState();
     try {
+      breaker.checkRequest();
       const result = await batcher.predict(requestId, prompt);
       logModelCall(log, result);
       if (cached.status === 'miss') cache.store(prompt, cached.embedding, result.output);
       res.json({ requestId, output: result.output });
     } catch (error) {
       logModelCall(log, error);
-      throw error;
+      if (!(error instanceof ModelError) || !cached.stale) throw error;
+
+      log.cache = 'stale';
+      log.cacheSimilarity = cached.stale.similarity;
+      log.error = { code: error.code, message: error.message };
+      res.set('X-Cache', 'stale');
+      res.json({ requestId, output: cached.stale.output });
     }
   });
 
@@ -74,6 +82,7 @@ export function createApp({ batcher, cache, logger }) {
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof ModelError) {
+      if (error.retryAfterSeconds) res.set('Retry-After', String(error.retryAfterSeconds));
       return sendError(res, error.status, error.code, error.message, { cause: error.cause?.cause?.code });
     }
     if (error.status >= 400 && error.status < 500) {

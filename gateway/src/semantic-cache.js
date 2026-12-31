@@ -9,13 +9,15 @@ export function similarity(a, b) {
 
 /**
  * Remembers answers and reuses them for prompts with the same meaning.
- * Entries expire after a fixed time, and the least recently used one is dropped when full.
+ * Expired entries are kept for a while as a fallback for when the model is down.
+ * When the cache is full, the least recently used entry is dropped.
  */
 export class SemanticCache {
-  constructor({ embedder, threshold, ttlMs, maxEntries }) {
+  constructor({ embedder, threshold, ttlMs, maxStaleMs, maxEntries }) {
     this.embedder = embedder;
     this.threshold = threshold;
     this.ttlMs = ttlMs;
+    this.maxStaleMs = maxStaleMs;
     this.maxEntries = maxEntries;
     this.entries = new Map(); // ordered from least to most recently used
   }
@@ -23,7 +25,8 @@ export class SemanticCache {
   /**
    * Returns one of:
    * - { status: 'hit', output, similarity }
-   * - { status: 'miss', embedding }, to be passed to `store` with the new answer
+   * - { status: 'miss', embedding, stale }, where `embedding` is for storing the new
+   *   answer and `stale` is an expired { output, similarity }, if there is one
    * - { status: 'bypass' } when the cache is off or can't judge this prompt
    */
   async lookup(prompt) {
@@ -32,11 +35,12 @@ export class SemanticCache {
     const embedding = await this.embedder.embed(prompt);
     if (!embedding) return { status: 'bypass' };
 
-    const match = this.findBestMatch(prompt, embedding);
-    if (!match) return { status: 'miss', embedding };
+    const matches = this.findMatches(prompt, embedding);
+    const fresh = matches.find(({ entry }) => entry.expiresAt > Date.now());
+    if (fresh) return { status: 'hit', ...this.use(fresh) };
 
-    this.markAsUsed(match.entry);
-    return { status: 'hit', output: match.entry.output, similarity: match.score };
+    const stale = matches[0] && this.use(matches[0]);
+    return { status: 'miss', embedding, stale };
   }
 
   store(prompt, embedding, output) {
@@ -49,25 +53,26 @@ export class SemanticCache {
     }
   }
 
-  /** Returns the most similar entry that passes the guard, or undefined. */
-  findBestMatch(prompt, embedding) {
-    this.removeExpired();
+  /** Returns the similar entries that pass the guard, most similar first. */
+  findMatches(prompt, embedding) {
+    this.removeOldEntries();
     return [...this.entries.values()]
       .map((entry) => ({ entry, score: similarity(embedding, entry.embedding) }))
-      .filter(({ score }) => score >= this.threshold)
-      .toSorted((a, b) => b.score - a.score)
-      .find(({ entry }) => !findConflict(prompt, entry.prompt));
+      .filter(({ entry, score }) => score >= this.threshold && !findConflict(prompt, entry.prompt))
+      .toSorted((a, b) => b.score - a.score);
   }
 
-  removeExpired() {
+  removeOldEntries() {
     const now = Date.now();
     for (const [prompt, { expiresAt }] of this.entries) {
-      if (expiresAt <= now) this.entries.delete(prompt);
+      if (expiresAt + this.maxStaleMs <= now) this.entries.delete(prompt);
     }
   }
 
-  markAsUsed(entry) {
+  /** Marks the matched entry as most recently used and returns its answer. */
+  use({ entry, score }) {
     this.entries.delete(entry.prompt);
     this.entries.set(entry.prompt, entry);
+    return { output: entry.output, similarity: score };
   }
 }

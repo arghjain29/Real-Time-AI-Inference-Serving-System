@@ -24,13 +24,14 @@ async function store(prompt, output) {
 beforeEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ['Date'] });
-  cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 1000, maxEntries: 2 });
+  cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 1000, maxStaleMs: 5000, maxEntries: 2 });
 });
 
 test('a new prompt is a miss and returns its embedding', async () => {
   assert.deepEqual(await cache.lookup('weather in Delhi'), {
     status: 'miss',
     embedding: embeddings['weather in Delhi'],
+    stale: undefined,
   });
 });
 
@@ -64,7 +65,24 @@ test('entries expire, and being used does not extend their life', async () => {
   assert.equal((await cache.lookup('weather in Delhi')).status, 'hit');
   mock.timers.tick(1);
   assert.equal((await cache.lookup('weather in Delhi')).status, 'miss');
+});
+
+test('an expired answer is offered as stale until it is too old', async () => {
+  await store('weather in Delhi', 'sunny');
+  mock.timers.tick(5999);
+  assert.equal((await cache.lookup('weather in Delhi')).stale.output, 'sunny');
+  mock.timers.tick(1);
+  assert.equal((await cache.lookup('weather in Delhi')).stale, undefined);
   assert.equal(cache.entries.size, 0);
+});
+
+test('a fresh answer is preferred over a more similar expired one', async () => {
+  await store('reset my password please', 'expired');
+  mock.timers.tick(1000);
+  await store('forgot password, need new login', 'fresh');
+  const result = await cache.lookup('reset my password please');
+  assert.equal(result.status, 'hit');
+  assert.equal(result.output, 'fresh');
 });
 
 test('when full, the least recently used entry is dropped', async () => {
@@ -90,6 +108,6 @@ test('prompts that cannot be embedded bypass the cache', async () => {
 });
 
 test('a max size of 0 turns the cache off', async () => {
-  cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 1000, maxEntries: 0 });
+  cache = new SemanticCache({ embedder, threshold: 0.85, ttlMs: 1000, maxStaleMs: 5000, maxEntries: 0 });
   assert.deepEqual(await cache.lookup('weather in Delhi'), { status: 'bypass' });
 });
