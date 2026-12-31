@@ -1,11 +1,17 @@
-function readInteger(name, fallback, { min, max }) {
+function readNumber(name, fallback, { min, max }) {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
 
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < min || value > max) {
-    throw new Error(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`${name} must be a number between ${min} and ${max}, got "${raw}"`);
   }
+  return value;
+}
+
+function readInteger(name, fallback, range) {
+  const value = readNumber(name, fallback, range);
+  if (!Number.isInteger(value)) throw new Error(`${name} must be a whole number, got "${value}"`);
   return value;
 }
 
@@ -25,5 +31,11 @@ export const config = {
     windowMs: readInteger('BATCH_WINDOW_MS', 50, { min: 0, max: 10_000 }),
     maxSize: readInteger('BATCH_MAX_SIZE', 16, { min: 1, max: 1000 }),
     maxInFlight: readInteger('BATCH_MAX_IN_FLIGHT', 1, { min: 1, max: 1000 }),
+  },
+  embeddingModel: process.env.EMBEDDING_MODEL || 'Xenova/all-MiniLM-L6-v2',
+  cache: {
+    threshold: readNumber('CACHE_SIMILARITY_THRESHOLD', 0.85, { min: 0, max: 1 }),
+    ttlMs: readInteger('CACHE_TTL_SECONDS', 3600, { min: 1, max: 31_536_000 }) * 1000,
+    maxEntries: readInteger('CACHE_MAX_ENTRIES', 1000, { min: 0, max: 100_000 }),
   },
 };

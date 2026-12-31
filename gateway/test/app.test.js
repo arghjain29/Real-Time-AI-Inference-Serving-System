@@ -12,6 +12,9 @@ const echo = async (id, prompt) => ({
   latencyMs: 12.34,
 });
 const batcher = { predict: echo };
+const miss = async () => ({ status: 'miss', embedding: [1] });
+const cache = { lookup: miss };
+let stored = [];
 
 let logs = [];
 const logger = pino({}, { write: (line) => logs.push(JSON.parse(line)) });
@@ -20,7 +23,7 @@ let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp({ batcher, logger }).listen(0);
+  server = createApp({ batcher, cache, logger }).listen(0);
   await once(server, 'listening');
   baseUrl = `http://localhost:${server.address().port}`;
 });
@@ -28,6 +31,9 @@ before(async () => {
 beforeEach(() => {
   logs = [];
   batcher.predict = echo;
+  cache.lookup = miss;
+  stored = [];
+  cache.store = (...args) => stored.push(args);
 });
 
 after(() => server.close());
@@ -63,6 +69,7 @@ test('POST /infer returns the model output and logs the request', async () => {
   const log = await nextLog();
   assert.equal(log.requestId, body.requestId);
   assert.equal(log.status, 200);
+  assert.equal(log.cache, 'miss');
   assert.equal(log.batchId, 'batch-1');
   assert.equal(log.batchSize, 3);
   assert.equal(log.modelLatencyMs, 12.3);
@@ -73,6 +80,46 @@ test('POST /infer returns the model output and logs the request', async () => {
 test('the response does not reveal that the request was batched', async () => {
   const res = await infer({ prompt: 'hello' });
   assert.deepEqual(Object.keys(await res.json()), ['requestId', 'output']);
+});
+
+test('a cache hit is answered without calling the model', async () => {
+  cache.lookup = async () => ({ status: 'hit', output: 'cached answer', similarity: 0.91 });
+  batcher.predict = () => assert.fail('the model should not be called');
+  const res = await infer({ prompt: 'hello' });
+  assert.equal((await res.json()).output, 'cached answer');
+  assert.equal(res.headers.get('x-cache'), 'hit');
+
+  const log = await nextLog();
+  assert.equal(log.cache, 'hit');
+  assert.equal(log.cacheSimilarity, 0.91);
+  assert.equal(log.modelLatencyMs, undefined);
+});
+
+test('a miss stores the new answer', async () => {
+  await infer({ prompt: 'hello' });
+  assert.deepEqual(stored, [['hello', [1], 'echo: hello']]);
+});
+
+test('failed answers and bypassed prompts are not stored', async () => {
+  batcher.predict = async () => {
+    throw new ModelError('MODEL_FAILURE', 502, 'broken');
+  };
+  await infer({ prompt: 'hello' });
+  batcher.predict = echo;
+  cache.lookup = async () => ({ status: 'bypass' });
+  await infer({ prompt: 'hello' });
+  assert.deepEqual(stored, []);
+});
+
+test('a broken cache does not fail the request', async () => {
+  cache.lookup = async () => {
+    throw new Error('embedding failed');
+  };
+  const res = await infer({ prompt: 'hello' });
+  assert.equal((await res.json()).output, 'echo: hello');
+  const log = await nextLog();
+  assert.equal(log.cache, 'bypass');
+  assert.equal(log.cacheError, 'embedding failed');
 });
 
 test('prompts are not written to the logs', async () => {

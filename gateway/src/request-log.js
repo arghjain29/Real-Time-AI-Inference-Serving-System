@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-const roundMs = (ms) => Math.round(ms * 10) / 10;
+/** Rounds every latency field to 0.1ms to keep log lines readable. */
+function roundLatencies(entry) {
+  for (const [name, value] of Object.entries(entry)) {
+    if (name.endsWith('LatencyMs') && value !== undefined) entry[name] = Math.round(value * 10) / 10;
+  }
+  return entry;
+}
 
 function levelFor(status) {
   if (status >= 500) return 'error';
@@ -22,10 +28,8 @@ export function requestLog(logger) {
 
     // 'close' also fires when the client disconnects before getting an answer.
     res.on('close', () => {
-      const { modelLatencyMs, ...details } = res.locals.log;
-      const entry = { requestId, ...details };
-      if (modelLatencyMs !== undefined) entry.modelLatencyMs = roundMs(modelLatencyMs);
-      entry.totalLatencyMs = roundMs(performance.now() - startedAt);
+      const totalLatencyMs = performance.now() - startedAt;
+      const entry = roundLatencies({ requestId, ...res.locals.log, totalLatencyMs });
 
       if (!res.writableFinished) {
         entry.error ??= { code: 'CLIENT_DISCONNECTED', message: 'Client left before the response was sent' };

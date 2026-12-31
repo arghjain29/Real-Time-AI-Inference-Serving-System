@@ -2,7 +2,9 @@ import pino from 'pino';
 import { createApp } from './app.js';
 import { Batcher } from './batcher.js';
 import { config } from './config.js';
+import { Embedder } from './embedder.js';
 import { ModelClient } from './model-client.js';
+import { SemanticCache } from './semantic-cache.js';
 
 const logger = pino({
   base: { service: 'gateway' },
@@ -11,8 +13,10 @@ const logger = pino({
 });
 const modelClient = new ModelClient(config.model);
 const batcher = new Batcher({ modelClient, ...config.batching });
+const embedder = await Embedder.load(config.embeddingModel);
+const cache = new SemanticCache({ embedder, ...config.cache });
 
-const server = createApp({ batcher, logger }).listen(config.port, (error) => {
+const server = createApp({ batcher, cache, logger }).listen(config.port, (error) => {
   if (error) throw error;
   logger.info({ port: config.port, modelUrl: config.model.url }, 'gateway listening');
 });

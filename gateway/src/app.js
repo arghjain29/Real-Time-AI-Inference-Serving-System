@@ -21,7 +21,23 @@ function logModelCall(log, { batchId, batchSize, latencyMs }) {
   Object.assign(log, { batchId, batchSize, modelLatencyMs: latencyMs });
 }
 
-export function createApp({ batcher, logger }) {
+/** The cache only saves work, so a problem with it must not fail the request. */
+async function lookUpCache(cache, prompt, log) {
+  const startedAt = performance.now();
+  let cached;
+  try {
+    cached = await cache.lookup(prompt);
+  } catch (error) {
+    cached = { status: 'bypass' };
+    log.cacheError = error.message;
+  }
+  log.cache = cached.status;
+  log.cacheSimilarity = cached.similarity;
+  log.cacheLatencyMs = performance.now() - startedAt;
+  return cached;
+}
+
+export function createApp({ batcher, cache, logger }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -36,9 +52,14 @@ export function createApp({ batcher, logger }) {
     if (problem) return sendError(res, 400, 'INVALID_REQUEST', problem);
 
     const { requestId, log } = res.locals;
+    const cached = await lookUpCache(cache, prompt, log);
+    res.set('X-Cache', cached.status);
+    if (cached.status === 'hit') return res.json({ requestId, output: cached.output });
+
     try {
       const result = await batcher.predict(requestId, prompt);
       logModelCall(log, result);
+      if (cached.status === 'miss') cache.store(prompt, cached.embedding, result.output);
       res.json({ requestId, output: result.output });
     } catch (error) {
       logModelCall(log, error);
