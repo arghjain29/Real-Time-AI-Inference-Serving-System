@@ -1,0 +1,59 @@
+# Compares the gateway with and without batching:
+#   docker compose -f docker-compose.load-test.yml run --rm --build load-test
+#   docker compose -f docker-compose.load-test.yml down
+name: inference-load-test
+
+x-gateway-settings: &gateway-settings
+  MODEL_BACKEND_URL: http://model-backend:4000
+  # Off, so that every request reaches the model.
+  CACHE_MAX_ENTRIES: 0
+  # High enough for the slow run without batching to finish without rejections.
+  MODEL_TIMEOUT_MS: 60000
+  BREAKER_LATENCY_THRESHOLD_MS: 60000
+
+x-gateway: &gateway
+  build: ./gateway
+  depends_on:
+    model-backend:
+      condition: service_healthy
+  healthcheck: &healthcheck
+    test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then((res) => process.exit(res.ok ? 0 : 1))"]
+    interval: 5s
+    timeout: 3s
+    start_period: 30s
+    start_interval: 1s
+
+services:
+  model-backend:
+    build: ./model-backend
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then((res) => process.exit(res.ok ? 0 : 1))"]
+
+  gateway-unbatched:
+    <<: *gateway
+    environment:
+      <<: *gateway-settings
+      BATCH_MAX_SIZE: 1
+
+  gateway-batched:
+    <<: *gateway
+    environment: *gateway-settings
+
+  load-test:
+    build: ./gateway
+    volumes:
+      - ./gateway/scripts:/app/scripts:ro
+    environment:
+      USER_COUNTS: ${USER_COUNTS:-1,8,32,64}
+      DURATION_SECONDS: ${DURATION_SECONDS:-10}
+    command:
+      - node
+      - scripts/load-test.js
+      - without batching=http://gateway-unbatched:3000
+      - with batching=http://gateway-batched:3000
+    depends_on:
+      gateway-unbatched:
+        condition: service_healthy
+      gateway-batched:
+        condition: service_healthy
